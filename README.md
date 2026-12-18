@@ -27,7 +27,7 @@ export ANDROID_HOME=/path/to/android-sdk
 ./build.sh
 ```
 
-输出：`dist/fengling-studio-1.5.0.apk`
+输出：`dist/fengling-studio-1.6.0.apk`
 
 > 说明：脚本使用 `aapt2`（Android SDK 自带版本仅提供 Linux x86_64 预编译）。如果在 ARM64 设备（例如手机上的 Termux）构建，可以用 Termux 的 `aapt2` 包，并通过 `AAPT2` 环境变量指定路径，同时设置 `LD_LIBRARY_PATH`。
 
@@ -47,7 +47,7 @@ https://fengling-studio.surge.sh/version.json
 
 ```json
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "url": "https://fengling-studio.surge.sh/app/",
   "notes": "更新说明"
 }
