@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
     }
 
     private void injectAppHistory() {
-        String ver = "1.5.0";
+        String ver = "1.6.0";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
@@ -478,11 +478,14 @@ public class MainActivity extends Activity {
                 + "<div class=\"tl-item\"><span class=\"tl-dot\"></span><div class=\"tl-ver\">v1.4.0</div>"
                 + "<div class=\"tl-title\">B站 App 检测修复</div>"
                 + "<div class=\"tl-desc\">修复已安装哔哩哔哩仍提示未安装的问题：直接尝试拉起 App，并补充 Android 11+ 的包可见性声明。</div></div>"
-                + "<div class=\"tl-item current\"><span class=\"tl-dot\"></span>"
-                + "<div class=\"tl-ver\">v" + ver + " <span class=\"tl-badge\">当前版本</span></div>"
+                + "<div class=\"tl-item\"><span class=\"tl-dot\"></span>"
+                + "<div class=\"tl-ver\">v1.5.0</div>"
                 + "<div class=\"tl-title\">下拉刷新与更新提醒</div>"
                 + "<div class=\"tl-desc\">在页面顶部下拉即可刷新；启动时自动检查新版本，也可以在下面手动检查更新。</div></div>"
                 + "</div>"
+                + "<p style=\"margin:14px 0 0;font-size:12px;line-height:1.9\">开源代码："
+                + "<a href=\"https://github.com/banye532/fengling-studio-website\" style=\"color:#0077cc;text-decoration:underline\">官网源码</a>"
+                + " · <a href=\"https://github.com/banye532/fengling-studio-android\" style=\"color:#0077cc;text-decoration:underline\">App 源码</a></p>"
                 + "<p style=\"margin:16px 0 0\"><button onclick=\"Android.checkUpdate()\" style=\"padding:9px 20px;border:none;border-radius:999px;background:#0077cc;color:#fff;font-size:13px;font-weight:600\">检查更新</button></p>"
                 + "<div class=\"afd-link\"><a href=\"https://www.ifdian.net/a/banye-114514\" target=\"_blank\" "
                 + "class=\"primary\" style=\"text-decoration:underline\">支持我们 → 爱发电</a></div>";
