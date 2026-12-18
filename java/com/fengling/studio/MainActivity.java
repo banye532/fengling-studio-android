@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
     }
 
     private void injectAppHistory() {
-        String ver = "1.6.0";
+        String ver = "1.6.1";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
