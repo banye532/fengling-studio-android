@@ -1,7 +1,7 @@
 #!/bin/bash
 # 构建风铃工作室 Android App（不需要 Gradle，直接用 Android SDK 命令行工具）
 set -e
-VERSION=1.5.0
+VERSION=1.6.0
 
 ANDROID_HOME=${ANDROID_HOME:-$HOME/android-sdk}
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
