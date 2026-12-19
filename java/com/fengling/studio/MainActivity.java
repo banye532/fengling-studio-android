@@ -196,6 +196,15 @@ public class MainActivity extends Activity {
         tlp.topMargin = dp(18);
         center.addView(title, tlp);
 
+        ProgressBar splashBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        splashBar.setIndeterminate(true);
+        splashBar.setMax(100);
+        splashBar.setContentDescription("正在加载");
+        splashBar.setProgressTintList(android.content.res.ColorStateList.valueOf(DARK_ACCENT));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(96), dp(3));
+        blp.topMargin = dp(20);
+        center.addView(splashBar, blp);
+
         splash.addView(center);
         root.addView(splash);
 
@@ -456,7 +465,7 @@ public class MainActivity extends Activity {
     }
 
     private void injectAppHistory() {
-        String ver = "1.6.1";
+        String ver = "1.6.2";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
