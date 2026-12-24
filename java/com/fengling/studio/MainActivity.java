@@ -2,15 +2,23 @@ package com.fengling.studio;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -56,6 +64,12 @@ public class MainActivity extends Activity {
     private float touchDownY;
     private boolean pulling;
     private int pullThreshold;
+    private long updateDownloadId = -1;
+    private String pendingUpdateApk;
+    private String pendingUpdateVersion;
+    private boolean waitingInstallPermission = false;
+    private BroadcastReceiver updateReceiver;
+    private boolean installPromptVisible = false;
     private static final java.util.HashMap<String, String> B23_MIDS = new java.util.HashMap<>();
     static {
         B23_MIDS.put("bNMyWiQ", "3493298536713131");
@@ -319,6 +333,8 @@ public class MainActivity extends Activity {
             }
         });
 
+        registerUpdateReceiver();
+        checkPendingUpdateDownload();
         webView.loadUrl(HOME);
         checkForUpdate(false);
     }
@@ -465,7 +481,7 @@ public class MainActivity extends Activity {
     }
 
     private void injectAppHistory() {
-        String ver = "1.6.2";
+        String ver = "1.6.3";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
@@ -639,6 +655,7 @@ public class MainActivity extends Activity {
                     final String remote = o.optString("version", "");
                     final String notes = o.optString("notes", "");
                     final String url = o.optString("url", "https://fengling-studio.surge.sh/app/");
+                    final String apk = o.optString("apk", "");
                     final String cur = currentVersion();
                     if (compareVersions(remote, cur) <= 0) {
                         if (manual) {
@@ -657,7 +674,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            if (isFinishing()) return;
+                            if (isFinishing() || installPromptVisible) return;
                             new AlertDialog.Builder(MainActivity.this)
                                     .setTitle("发现新版本 v" + remote)
                                     .setMessage(notes == null || notes.length() == 0 ? "有新版本可以更新" : notes)
@@ -665,7 +682,7 @@ public class MainActivity extends Activity {
                                     .setPositiveButton("去更新", new DialogInterface.OnClickListener() {
                                         @Override
                                         public void onClick(DialogInterface dialog, int which) {
-                                            openInBrowser(url);
+                                            startUpdate(apk, remote, url);
                                         }
                                     })
                                     .show();
@@ -684,6 +701,212 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    private boolean canInstallPackages() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                return getPackageManager().canRequestPackageInstalls();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void registerUpdateReceiver() {
+        if (updateReceiver != null) return;
+        updateReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) return;
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != -1 && id == getStoredUpdateDownloadId()) {
+                    checkDownloadResult(id);
+                }
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(updateReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(updateReceiver, filter);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private long getStoredUpdateDownloadId() {
+        return getSharedPreferences("fx", Context.MODE_PRIVATE).getLong("update_download_id", -1);
+    }
+
+    private void clearUpdateDownload() {
+        updateDownloadId = -1;
+        getSharedPreferences("fx", Context.MODE_PRIVATE).edit()
+                .remove("update_download_id").remove("update_version").apply();
+    }
+
+    private int getDownloadStatus(long id) {
+        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (dm == null) return -1;
+        Cursor c = null;
+        try {
+            c = dm.query(new DownloadManager.Query().setFilterById(id));
+            if (c != null && c.moveToFirst()) {
+                return c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+            }
+        } catch (Exception ignored) { } finally {
+            if (c != null) c.close();
+        }
+        return -1;
+    }
+
+    private void startUpdate(final String apkUrl, final String version, final String fallbackUrl) {
+        if (apkUrl == null || apkUrl.length() == 0) {
+            openInBrowser(fallbackUrl);
+            return;
+        }
+        if (!canInstallPackages()) {
+            pendingUpdateApk = apkUrl;
+            pendingUpdateVersion = version;
+            waitingInstallPermission = true;
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+                Toast.makeText(this, "请允许安装未知应用，返回后会自动下载更新", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                waitingInstallPermission = false;
+                pendingUpdateApk = null;
+                pendingUpdateVersion = null;
+                Toast.makeText(this, "请手动打开下载页更新", Toast.LENGTH_SHORT).show();
+                openInBrowser(fallbackUrl);
+            }
+            return;
+        }
+
+        final android.content.SharedPreferences sp = getSharedPreferences("fx", Context.MODE_PRIVATE);
+        long oldId = getStoredUpdateDownloadId();
+        String oldVersion = sp.getString("update_version", "");
+        if (oldId != -1 && version.equals(oldVersion)) {
+            int status = getDownloadStatus(oldId);
+            if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                if (!installPromptVisible) {
+                    installPromptVisible = true;
+                    showInstallDialog(oldId, version);
+                }
+                return;
+            }
+            if (status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING) {
+                Toast.makeText(this, "正在下载更新，请稍候…", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            clearUpdateDownload();
+        } else if (oldId != -1) {
+            clearUpdateDownload();
+        }
+
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (dm == null) throw new Exception("no download manager");
+            String fileName = "fengling-studio-" + version.replaceAll("[^0-9A-Za-z._-]", "_") + ".apk";
+            java.io.File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir != null) {
+                java.io.File old = new java.io.File(dir, fileName);
+                if (old.exists()) old.delete();
+            }
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(apkUrl));
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setTitle("风铃工作室 v" + version);
+            request.setDescription("正在下载新版本");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(false);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
+            updateDownloadId = dm.enqueue(request);
+            sp.edit().putLong("update_download_id", updateDownloadId)
+                    .putString("update_version", version).apply();
+            Toast.makeText(this, "开始下载更新，下载完成后点一下即可安装", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            clearUpdateDownload();
+            Toast.makeText(this, "下载失败，请稍后重试", Toast.LENGTH_SHORT).show();
+            openInBrowser(fallbackUrl);
+        }
+    }
+
+    private void checkPendingUpdateDownload() {
+        long id = getStoredUpdateDownloadId();
+        if (id == -1) return;
+        String storedVersion = getSharedPreferences("fx", Context.MODE_PRIVATE)
+                .getString("update_version", "");
+        if (compareVersions(storedVersion, currentVersion()) <= 0) {
+            clearUpdateDownload();
+            return;
+        }
+        int status = getDownloadStatus(id);
+        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+            if (!installPromptVisible) {
+                installPromptVisible = true;
+                showInstallDialog(id, getSharedPreferences("fx", Context.MODE_PRIVATE)
+                        .getString("update_version", ""));
+            }
+        } else if (status == DownloadManager.STATUS_FAILED || status == -1) {
+            clearUpdateDownload();
+        }
+    }
+
+    private void checkDownloadResult(long id) {
+        int status = getDownloadStatus(id);
+        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+            if (installPromptVisible) return;
+            installPromptVisible = true;
+            showInstallDialog(id, getSharedPreferences("fx", Context.MODE_PRIVATE)
+                    .getString("update_version", ""));
+        } else if (status == DownloadManager.STATUS_FAILED) {
+            clearUpdateDownload();
+            Toast.makeText(this, "更新下载失败，请稍后重试", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showInstallDialog(final long id, String version) {
+        if (isFinishing()) return;
+        String v = version == null || version.length() == 0 ? "" : " v" + version;
+        new AlertDialog.Builder(this)
+                .setTitle("新版本已下载")
+                .setMessage("风铃工作室" + v + " 已下载完成，点击安装即可。")
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("安装", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        installApk(id);
+                    }
+                })
+                .setOnDismissListener(new DialogInterface.OnDismissListener() {
+                    @Override
+                    public void onDismiss(DialogInterface dialog) {
+                        installPromptVisible = false;
+                        clearUpdateDownload();
+                    }
+                })
+                .show();
+    }
+
+    private void installApk(long id) {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            Uri uri = dm == null ? null : dm.getUriForDownloadedFile(id);
+            if (uri == null) {
+                Toast.makeText(this, "安装包不可用，请重新下载", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.setClipData(ClipData.newRawUri("apk", uri));
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "无法启动安装，请重新下载", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void hideSplash() {
@@ -749,6 +972,25 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingInstallPermission) {
+            waitingInstallPermission = false;
+            final String apk = pendingUpdateApk;
+            final String version = pendingUpdateVersion;
+            pendingUpdateApk = null;
+            pendingUpdateVersion = null;
+            if (canInstallPackages()) {
+                if (apk != null && apk.length() > 0) {
+                    startUpdate(apk, version, "https://fengling-studio.surge.sh/app/");
+                }
+            } else {
+                Toast.makeText(this, "需要允许安装未知应用才能自动更新", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
@@ -759,6 +1001,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updateReceiver != null) {
+            try { unregisterReceiver(updateReceiver); } catch (Exception ignored) { }
+            updateReceiver = null;
+        }
         if (webView != null) {
             webView.destroy();
             webView = null;
