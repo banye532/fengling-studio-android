@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
                     org.json.JSONObject o = new org.json.JSONObject(json);
                     final String remote = o.optString("version", "");
                     final String notes = o.optString("notes", "");
-                    final String url = o.optString("url", "https://fengling-studio.surge.sh/app/");
+                    final String url = o.optString("url", "https://fengling-studio.surge.sh/app/?from=app");
                     final String apk = o.optString("apk", "");
                     final String cur = currentVersion();
                     if (compareVersions(remote, cur) <= 0) {
@@ -982,7 +982,7 @@ public class MainActivity extends Activity {
             pendingUpdateVersion = null;
             if (canInstallPackages()) {
                 if (apk != null && apk.length() > 0) {
-                    startUpdate(apk, version, "https://fengling-studio.surge.sh/app/");
+                    startUpdate(apk, version, "https://fengling-studio.surge.sh/app/?from=app");
                 }
             } else {
                 Toast.makeText(this, "需要允许安装未知应用才能自动更新", Toast.LENGTH_LONG).show();
