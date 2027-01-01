@@ -42,8 +42,10 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
 
     private static final String HOME = "https://fengling-studio.surge.sh/";
-    private static final String[] TAB_LABELS = {"首页", "介绍", "团队", "业务", "历程", "联系"};
-    private static final String[] TAB_HREFS = {"#home", "#about", "#team", "#business", "#history", "#contact"};
+    private static final String NOVEL_URL = "https://fengling-novel.surge.sh/";
+    private static final String[] TAB_LABELS = {"首页", "介绍", "团队", "业务", "历程", "联系", "小说"};
+    private static final String[] TAB_HREFS = {"#home", "#about", "#team", "#business", "#history", "#contact", NOVEL_URL};
+    private static final int NOVEL_TAB = 6;
 
     private static final int LIGHT_BG = 0xFFEEF3FB;
     private static final int DARK_BG = 0xFF020410;
@@ -70,6 +72,8 @@ public class MainActivity extends Activity {
     private boolean waitingInstallPermission = false;
     private BroadcastReceiver updateReceiver;
     private boolean installPromptVisible = false;
+    private boolean showingNovel = false;
+    private int pendingTabIndex = -1;
     private static final java.util.HashMap<String, String> B23_MIDS = new java.util.HashMap<>();
     static {
         B23_MIDS.put("bNMyWiQ", "3493298536713131");
@@ -326,8 +330,30 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 progress.setVisibility(View.GONE);
-                injectAppCss();
-                injectAppHistory();
+                if (isNovelUrl(url)) {
+                    showingNovel = true;
+                    pendingTabIndex = -1;
+                    selectedTab = NOVEL_TAB;
+                    selectTab(selectedTab, false);
+                } else if (isOfficialUrl(url)) {
+                    boolean fromNovel = showingNovel;
+                    showingNovel = false;
+                    injectAppCss();
+                    injectAppHistory();
+                    if (pendingTabIndex >= 0) {
+                        int idx = pendingTabIndex;
+                        pendingTabIndex = -1;
+                        selectedTab = idx;
+                        selectTab(idx, false);
+                        final String href = TAB_HREFS[idx];
+                        final String js = "(function(){var a=document.querySelector('.menu-link[href=\"" + href
+                                + "\"]');if(a)a.click();window.scrollTo(0,0);})()";
+                        webView.evaluateJavascript(js, null);
+                    } else if (fromNovel) {
+                        selectedTab = 0;
+                        selectTab(0, false);
+                    }
+                }
                 hidePullHint();
                 hideSplash();
             }
@@ -339,6 +365,20 @@ public class MainActivity extends Activity {
         checkForUpdate(false);
     }
 
+
+    private boolean isNovelUrl(String url) {
+        if (url == null) return false;
+        String host = Uri.parse(url).getHost();
+        return "fengling-novel.surge.sh".equals(host);
+    }
+
+    private boolean isOfficialUrl(String url) {
+        if (url == null) return false;
+        String host = Uri.parse(url).getHost();
+        return "fengling-studio.surge.sh".equals(host)
+                || "fengling-workshop.surge.sh".equals(host)
+                || "fengling-preview.surge.sh".equals(host);
+    }
 
     private boolean isBilibiliHost(String host) {
         if (host == null) return false;
@@ -481,7 +521,7 @@ public class MainActivity extends Activity {
     }
 
     private void injectAppHistory() {
-        String ver = "1.6.3";
+        String ver = "1.6.4";
         try {
             ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) { }
@@ -544,10 +584,17 @@ public class MainActivity extends Activity {
             tabIndicators[i].setBackgroundColor(on ? accent : Color.TRANSPARENT);
         }
         if (navigate && webView != null) {
-            String href = TAB_HREFS[index];
-            String js = "(function(){var a=document.querySelector('.menu-link[href=\"" + href
-                    + "\"]');if(a)a.click();window.scrollTo(0,0);})()";
-            webView.evaluateJavascript(js, null);
+            if (index == NOVEL_TAB) {
+                if (!isNovelUrl(webView.getUrl())) webView.loadUrl(NOVEL_URL);
+            } else if (showingNovel || isNovelUrl(webView.getUrl())) {
+                pendingTabIndex = index;
+                webView.loadUrl(HOME);
+            } else {
+                String href = TAB_HREFS[index];
+                String js = "(function(){var a=document.querySelector('.menu-link[href=\"" + href
+                        + "\"]');if(a)a.click();window.scrollTo(0,0);})()";
+                webView.evaluateJavascript(js, null);
+            }
         }
     }
 
